@@ -18,47 +18,62 @@
 | **`fetch`** | Pull the **latest tweets once** per handle — clean snapshot for scripts or dashboards. | Cron job, one-off inspection, piping JSON downstream. |
 | **`watch`** | **Poll in a loop** and print **only tweets you have not seen** (state file on disk, same idea as a news bot). | Long-running service, alerting, pipelines. |
 
-Both modes share the same **session model**: either classic env vars **or** a **single text file** that mixes `KEY=value` lines with an exported **cookies.txt**.
+Both modes share one **session**: env vars and/or a **cookie file**. The library **auto-detects** format — no manual conversion.
 
 ---
 
-## Session file (easiest day-to-day)
+## Session: Chrome extension (easiest)
 
-Put cookies + Bearer in **one UTF-8 text file** (see [`examples/session.example.txt`](examples/session.example.txt)):
-
-1. Log in to [x.com](https://x.com) → **F12** → **Network** → trigger any request to `api.x.com` or `x.com/i/api/…`
-2. Copy the **`authorization`** request header (must look like `Bearer …`)
-3. **Application → Cookies** for `x.com` → copy **`auth_token`** and **`ct0`**
-
-Minimal file:
+1. Install **[Get cookies.txt LOCALLY](https://chromewebstore.google.com/detail/get-cookiestxt-locally/cclelndahbckbenkjhflpdbgdldlbecc)** (or any exporter that saves JSON or Netscape `cookies.txt`).
+2. Stay logged in on **[x.com](https://x.com)** → click the extension → export **this site** as **JSON** *or* **TXT**.
+3. Save the file (e.g. `x.com_cookies.json`). It already contains **`auth_token`** and **`ct0`** — recognized automatically.
+4. Cookie exports **never** include the **`Bearer`** token X uses for `/i/api` calls. Add it **once**, using either:
+   - **Environment:** `export X_AUTHORIZATION='Bearer …'` (good for Docker/systemd — no secrets in the JSON file), **or**
+   - **Same file:** append lines at the bottom of the JSON file (yes, mixed JSON + text works — `AUTHORIZATION=` is parsed separately):
 
 ```ini
-AUTHORIZATION=Bearer AAAAAAAAAAAAAAAA…
-AUTH_TOKEN=your_auth_token_cookie
-CT0=your_ct0_cookie
+AUTHORIZATION=Bearer PASTE_FROM_DEVTOOLS_NETWORK
 ```
 
-Supported formats in the **same file**:
+Copy **Bearer** from: **F12 → Network →** pick any **Fetch/XHR** to `api.x.com` or `x.com/i/api` → **Headers → Request Headers → `authorization`**.
 
-- **`KEY=value`** lines (`AUTHORIZATION`, `AUTH_TOKEN`, `CT0`, optional `GUEST_ID`, `USER_AGENT`)
-- **Netscape `cookies.txt`** (extension “Get cookies.txt LOCALLY”, etc.)
-- **JSON** cookie dumps `[{"name":"auth_token","value":"…","domain":".x.com"}]`
-
-Then:
+Then run:
 
 ```bash
-export X_SESSION_FILE=/path/to/session.txt   # optional default
-x-timeline fetch NASA -c /path/to/session.txt
+export X_AUTHORIZATION='Bearer …'   # optional if you pasted it into the file instead
+x-timeline fetch NASA -c ~/Downloads/x.com_cookies.json
+# or
+export X_SESSION_FILE=~/Downloads/x.com_cookies.json
+x-timeline NASA
 ```
 
-Environment variables **override** the file for the same keys (handy to rotate only the Bearer): use `--no-env-override` to force **file-only**.
+Full template: [`examples/session.example.txt`](examples/session.example.txt).
+
+### Formats detected in one file
+
+| Format | Example |
+|--------|---------|
+| **Chrome JSON array** | `[{"domain":".x.com","name":"auth_token","value":"…"}, …]` |
+| **Netscape `cookies.txt`** | Tab-separated lines from the same extension (**TXT** export) |
+| **`KEY=value`** | `AUTHORIZATION=`, `AUTH_TOKEN=`, `CT0=`, `GUEST_ID=`, … |
+
+Files named **`.json`** are parsed as JSON **first**. You can also save **`cookies.json` + paste `AUTHORIZATION=` lines after the closing `]`** in the same file — the parser extracts the JSON block and then reads the footer keys.
+
+Any **`AUTHORIZATION=`** line or env overlay is merged after cookies are loaded.
+
+### Environment variables
+
+Same keys as before — **env overrides file** when both are set (rotate Bearer without editing JSON):
 
 | Variable | Role |
 |----------|------|
-| `X_SESSION_FILE` | Default session file if `-c` is omitted |
-| `X_AUTHORIZATION` | Overrides `AUTHORIZATION` in file |
-| `X_AUTH_TOKEN` / `X_CT0` | Override cookies |
+| `X_SESSION_FILE` | Default path if you omit `-c` |
+| `X_AUTHORIZATION` | **Bearer** string (often used + JSON cookie file only) |
+| `X_AUTH_TOKEN` / `X_CT0` | Override cookies from file |
+| `X_CSRF_TOKEN` | Alias for `ct0` if you prefer |
 | `VX_TEXT_CACHE_LIMIT` | LRU cap for vx full-text helper (default `2000`) |
+
+Use **`--no-env-override`** on the CLI if the file must be used **without** merging env.
 
 ---
 

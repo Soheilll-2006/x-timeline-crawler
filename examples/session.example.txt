@@ -1,17 +1,22 @@
-# X session file — copy to e.g. session.txt and fill in.
-# Lines starting with # are ignored.
+# -----------------------------------------------------------------------------
+# Option A — Chrome extension (recommended)
+# -----------------------------------------------------------------------------
+# Install "Get cookies.txt LOCALLY" from the Chrome Web Store.
+# On x.com → extension icon → export current site cookies as:
+#   • JSON   → save as x.com_cookies.json   (this library auto-detects it)
+#   • TXT    → Netscape cookies.txt          (also supported)
 #
-# 1) Open x.com while logged in → F12 → Network → filter "api"
-# 2) Click any request to api.x.com / x.com/i/api
-# 3) Copy "authorization" request header (must start with Bearer)
-# 4) Application → Cookies → copy auth_token and ct0 for .x.com
+# Cookie exports never include the API "Bearer" token. Do ONE of:
+#   • Add the two lines below to this file, OR
+#   • export X_AUTHORIZATION="Bearer …" in your shell / systemd / Docker env.
 #
-# You can mix this block with a Netscape cookies.txt export (same file).
+# To copy Bearer: F12 → Network → click any "Fetch/XHR" call to api.x.com or
+# x.com/i/api → Headers → Request Headers → authorization
+# -----------------------------------------------------------------------------
+AUTHORIZATION=Bearer PASTE_THE_FULL_authorization_HEADER_VALUE_HERE
 
-AUTHORIZATION=Bearer PASTE_FULL_BEARER_TOKEN_HERE
-AUTH_TOKEN=paste_auth_token_cookie
-CT0=paste_ct0_cookie
-
-# Optional
-# GUEST_ID=v1:...
-# USER_AGENT=Mozilla/5.0 ...
+# -----------------------------------------------------------------------------
+# Option B — manual KEY=value only (no extension)
+# -----------------------------------------------------------------------------
+# AUTH_TOKEN=paste_cookie_auth_token
+# CT0=paste_cookie_ct0
