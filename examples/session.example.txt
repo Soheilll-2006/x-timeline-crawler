@@ -1,0 +1,17 @@
+# X session file — copy to e.g. session.txt and fill in.
+# Lines starting with # are ignored.
+#
+# 1) Open x.com while logged in → F12 → Network → filter "api"
+# 2) Click any request to api.x.com / x.com/i/api
+# 3) Copy "authorization" request header (must start with Bearer)
+# 4) Application → Cookies → copy auth_token and ct0 for .x.com
+#
+# You can mix this block with a Netscape cookies.txt export (same file).
+
+AUTHORIZATION=Bearer PASTE_FULL_BEARER_TOKEN_HERE
+AUTH_TOKEN=paste_auth_token_cookie
+CT0=paste_ct0_cookie
+
+# Optional
+# GUEST_ID=v1:...
+# USER_AGENT=Mozilla/5.0 ...

@@ -1,6 +1,7 @@
 <p align="center">
-  <strong>X Timeline Crawler</strong><br/>
-  <sub>GraphQL-first timeline fetch · structured tweet models · vxTwitter fallback</sub>
+  <img src="https://img.shields.io/badge/X-Timeline-000000?style=for-the-badge&logo=x&logoColor=white" alt="X" /><br/><br/>
+  <strong>x-timeline-crawler</strong><br/>
+  <sub>GraphQL timeline fetch · cookie-file sessions · snapshot & watch modes</sub>
 </p>
 
 <p align="center">
@@ -10,49 +11,58 @@
 
 ---
 
-## Overview
+## Two ways to work with it
 
-**x-timeline-crawler** is a small Python library that pulls **recent posts** from an X (Twitter) profile using the same **internal GraphQL** endpoints the web app loads — without Playwright or headless browsers.
+| Mode | What it does | Typical use |
+|------|----------------|-------------|
+| **`fetch`** | Pull the **latest tweets once** per handle — clean snapshot for scripts or dashboards. | Cron job, one-off inspection, piping JSON downstream. |
+| **`watch`** | **Poll in a loop** and print **only tweets you have not seen** (state file on disk, same idea as a news bot). | Long-running service, alerting, pipelines. |
 
-It is built for **clarity and resilience**:
-
-| Capability | What it does |
-|------------|----------------|
-| **Dynamic GraphQL IDs** | Loads `main.js`, extracts current `queryId` values for `UserByScreenName` / `UserTweets` (IDs change when X ships new bundles). |
-| **Rich parsing** | Handles wrappers (`TweetWithVisibilityResults`), **long-form note tweets**, quoted tweets, photos, videos/GIF thumbnails, and strips `t.co` noise. |
-| **Truncation repair** | If the REST payload still looks clipped, optionally resolves full text via **vxTwitter** single-tweet metadata. |
-| **Rate-limit escape hatch** | On HTTP `420` / `429`, falls back to **`api.vxtwitter.com/{user}`** so your pipeline keeps moving (subject to that service’s availability). |
+Both modes share the same **session model**: either classic env vars **or** a **single text file** that mixes `KEY=value` lines with an exported **cookies.txt**.
 
 ---
 
-## Architecture
+## Session file (easiest day-to-day)
 
-```mermaid
-flowchart LR
-    subgraph bootstrap [Bootstrap]
-        HTML[Profile HTML]
-        JS[main.js bundle]
-        HTML --> JS
-        JS --> QID[queryId map]
-    end
-    subgraph api [Primary path]
-        UID[UserByScreenName]
-        TW[UserTweets GraphQL]
-        QID --> UID
-        UID --> TW
-        TW --> PARSE[Parse timeline JSON]
-    end
-    subgraph fallback [Fallback]
-        VX[vxTwitter REST]
-        TW -.->|420 / 429| VX
-        PARSE -.->|truncated text| VX2[vx single tweet]
-    end
-    PARSE --> Tweets[List of Tweet models]
+Put cookies + Bearer in **one UTF-8 text file** (see [`examples/session.example.txt`](examples/session.example.txt)):
+
+1. Log in to [x.com](https://x.com) → **F12** → **Network** → trigger any request to `api.x.com` or `x.com/i/api/…`
+2. Copy the **`authorization`** request header (must look like `Bearer …`)
+3. **Application → Cookies** for `x.com` → copy **`auth_token`** and **`ct0`**
+
+Minimal file:
+
+```ini
+AUTHORIZATION=Bearer AAAAAAAAAAAAAAAA…
+AUTH_TOKEN=your_auth_token_cookie
+CT0=your_ct0_cookie
 ```
 
+Supported formats in the **same file**:
+
+- **`KEY=value`** lines (`AUTHORIZATION`, `AUTH_TOKEN`, `CT0`, optional `GUEST_ID`, `USER_AGENT`)
+- **Netscape `cookies.txt`** (extension “Get cookies.txt LOCALLY”, etc.)
+- **JSON** cookie dumps `[{"name":"auth_token","value":"…","domain":".x.com"}]`
+
+Then:
+
+```bash
+export X_SESSION_FILE=/path/to/session.txt   # optional default
+x-timeline fetch NASA -c /path/to/session.txt
+```
+
+Environment variables **override** the file for the same keys (handy to rotate only the Bearer): use `--no-env-override` to force **file-only**.
+
+| Variable | Role |
+|----------|------|
+| `X_SESSION_FILE` | Default session file if `-c` is omitted |
+| `X_AUTHORIZATION` | Overrides `AUTHORIZATION` in file |
+| `X_AUTH_TOKEN` / `X_CT0` | Override cookies |
+| `VX_TEXT_CACHE_LIMIT` | LRU cap for vx full-text helper (default `2000`) |
+
 ---
 
-## Installation
+## Install
 
 ```bash
 git clone https://github.com/Soheilll-2006/x-timeline-crawler.git
@@ -64,93 +74,82 @@ Requires **Python 3.10+** and **requests**.
 
 ---
 
-## Credentials (browser session)
+## CLI
 
-X does not offer these calls as a stable public API. You must supply **your own** session values (typically copied while logged in at `x.com`):
+Global idea:
 
-| Variable | Description |
-|----------|-------------|
-| `X_AUTHORIZATION` | `authorization` header value (starts with `Bearer …`) |
-| `X_CSRF_TOKEN` | Same as cookie `ct0` |
-| `X_AUTH_TOKEN` | Cookie `auth_token` |
-| `X_CT0` | Cookie `ct0` |
+```bash
+x-timeline fetch  HANDLE [HANDLE …]  [-c session.txt] [-n COUNT] [--json]
+x-timeline watch  HANDLE [HANDLE …]  [-c session.txt] [-i SECONDS] [--json-lines]
+```
 
-Optional:
+**Shorthand:** the first command can be omitted — these are equivalent:
 
-| Variable | Description |
-|----------|-------------|
-| `X_PAGE_AUTH_TOKEN` | Cookie used when fetching profile HTML (defaults to `X_AUTH_TOKEN`) |
-| `X_PAGE_CT0` | Cookie pair for HTML fetch (defaults to `X_CT0`) |
-| `X_GUEST_ID` | `guest_id` cookie for unauthenticated bootstrap requests |
-| `X_USER_AGENT` | Override Chrome user-agent string |
-| `VX_TEXT_CACHE_LIMIT` | LRU cap for vx tweet-text cache (default `2000`) |
+```bash
+x-timeline fetch NASA -n 10
+x-timeline NASA -n 10
+```
 
-Store them in a **local** `.env` file and export before running, or use your orchestrator’s secret manager — **never commit secrets.**
+### Fetch (snapshot)
+
+```bash
+x-timeline fetch NASA CNN -c session.txt -n 20
+x-timeline fetch NASA --json > tweets.json
+```
+
+### Watch (news-bot style)
+
+```bash
+x-timeline watch NASA elonmusk -c session.txt -i 120 --json-lines
+```
+
+- **`--state PATH`** — JSON file of seen tweet ids (default: `./.x_timeline_seen.json`)
+- **`--no-persist`** — keep seen ids **in RAM only** (nothing written to disk)
+- **`--emit-first`** — also print tweets during the **first** poll (default: first pass only **records** ids so you do not spam history)
+- **`--json-lines`** — stdout is **one JSON object per line** for easy piping (`jq`, log shippers, etc.)
 
 ---
 
-## Usage
-
-### Python API
+## Python API
 
 ```python
-import os
-from x_timeline_crawler import XTimelineClient, load_auth_from_env
+from pathlib import Path
+from x_timeline_crawler import XTimelineClient, load_auth, run_watch
 
-os.environ.setdefault("X_AUTHORIZATION", "Bearer …")
-os.environ.setdefault("X_CSRF_TOKEN", "…")
-os.environ.setdefault("X_AUTH_TOKEN", "…")
-os.environ.setdefault("X_CT0", "…")
+auth = load_auth(cookie_file=Path("session.txt"))
+client = XTimelineClient(auth=auth)
 
-client = XTimelineClient(auth=load_auth_from_env())
-tweets = client.fetch_recent("NASA", count=10)
+for t in client.fetch_recent("NASA", count=15):
+    print(t.tweet_id, t.text[:80])
 
-for t in tweets:
-    print(t.handle, t.text[:80], "…")
-    print(t.to_dict())
-```
-
-### Command line
-
-After installation:
-
-```bash
-export X_AUTHORIZATION="Bearer …"
-export X_CSRF_TOKEN="…"
-export X_AUTH_TOKEN="…"
-export X_CT0="…"
-
-python -m x_timeline_crawler NASA --count 10
-python -m x_timeline_crawler NASA --json --quiet
-```
-
-Or use the console script:
-
-```bash
-x-timeline NASA --json
+run_watch(
+    ["NASA", "CNNbrk"],
+    client=client,
+    interval_sec=90.0,
+    state_path=".x_timeline_seen.json",
+    emit_on_first_cycle=False,
+)
 ```
 
 ---
 
-## Data model
+## How it works (short)
 
-Each row is a **`Tweet`** dataclass with:
-
-- Identity: `tweet_id`, `name`, `handle`, `avatar_url`
-- Content: `text`, `date`
-- Media: `media_data` (`MediaItem`: `url`, `type`, optional `duration`), `media_urls`
-- Quote tweet (optional): nested **`QuoteTweet`**
-- Counters: replies, reposts, quotes, likes, views
-
-Call **`Tweet.to_dict()`** for JSON-serializable output.
+```mermaid
+flowchart LR
+  A[Session file / env] --> B[XTimelineClient]
+  B --> C[Discover queryId from main.js]
+  C --> D[UserTweets GraphQL]
+  D --> E[Parse tweets + quotes + media]
+  D -.->|420 / 429| F[vxTwitter list API]
+  E --> G[Optional vx single-tweet for long text]
+```
 
 ---
 
-## Ethics & compliance
+## Ethics
 
-- Automating X may violate the **Terms of Service** or risk account restrictions.
-- This project is intended for **personal tooling, research, and interoperability**.
-- Respect robots/rate limits, do not redistribute sessions, and comply with applicable law.
+Automating X may violate **Terms of Service** or risk account limits. Use responsibly, respect rate limits, and comply with applicable law. This project is for **personal tooling and education**.
 
 ---
 

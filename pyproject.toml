@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "x-timeline-crawler"
-version = "0.1.0"
-description = "Fetch X (Twitter) timelines via GraphQL metadata discovery, robust tweet parsing, and vxTwitter fallback"
+version = "0.2.0"
+description = "X timelines: GraphQL fetch, cookie session files, snapshot (fetch) and watch modes with vxTwitter fallback"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
